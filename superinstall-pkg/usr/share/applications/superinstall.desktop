@@ -1,0 +1,14 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=SuperInstall
+GenericName=Universal Package Installer
+Comment=Install .deb, AppImage, Flatpak, Snap, and Archive (.tar.gz, .tar.xz, .zip) apps
+Comment[es]=Instala aplicaciones .deb, AppImage, Flatpak, Snap y Archivos (.tar.gz, .tar.xz, .zip)
+Exec=superinstall %U
+Icon=superinstall
+Terminal=false
+StartupNotify=true
+Categories=System;Settings;PackageManager;
+Keywords=package;install;installer;deb;flatpak;snap;appimage;tar;archive;zip;
+MimeType=application/vnd.debian.binary-package;application/x-deb;application/vnd.appimage;application/x-iso9660-appimage;application/x-compressed-tar;application/x-xz-compressed-tar;application/x-bzip-compressed-tar;application/x-tar;application/zip;application/vnd.flatpak;application/vnd.flatpak.ref;

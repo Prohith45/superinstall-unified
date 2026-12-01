@@ -1,8 +1,6 @@
 #!/bin/bash
 set -e
 
-# Asumimos que tu código fuente se copia a /usr/share/superinstall
-# (Ajusta esta ruta si tu carpeta se llama diferente en usr/share)
 APP_DIR="/usr/share/superinstall"
 VENV_DIR="$APP_DIR/venv"
 
@@ -14,12 +12,20 @@ if [ ! -d "$VENV_DIR" ]; then
 fi
 
 echo "Instalando librerías gráficas en el entorno virtual..."
-"$VENV_DIR/bin/pip" install --upgrade pip --quiet
-"$VENV_DIR/bin/pip" install PySide6 --quiet
+"$VENV_DIR/bin/python" -m pip install --upgrade pip --quiet
+if [ -f "$APP_DIR/requirements.txt" ]; then
+    "$VENV_DIR/bin/python" -m pip install -r "$APP_DIR/requirements.txt" --quiet
+else
+    "$VENV_DIR/bin/python" -m pip install PySide6 --quiet
+fi
 
-chmod -R 755 "$VENV_DIR"
+chmod -R a+rX "$VENV_DIR"
 
-update-desktop-database /usr/share/applications || true
-gtk-update-icon-cache /usr/share/icons/hicolor || true
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database /usr/share/applications || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1 && [ -d /usr/share/icons/hicolor ]; then
+    gtk-update-icon-cache -q -t /usr/share/icons/hicolor || true
+fi
 
 exit 0

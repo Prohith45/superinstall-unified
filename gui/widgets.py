@@ -68,7 +68,7 @@ class WidgetAppInstalada(QFrame):
         self.lbl_badge = QLabel(tipo_app.upper())
         self.lbl_badge.setObjectName("badge_tipo")
         self.lbl_badge.setProperty("class", tipo_app.lower()) 
-        self.lbl_badge.setFixedSize(65, 18) # Tamaño fijo para consistencia
+        self.lbl_badge.setFixedSize(78, 20) # Tamaño fijo para consistencia (ARCHIVE/APPIMAGE)
         self.lbl_badge.setAlignment(Qt.AlignCenter)
         
         layout_texto.addWidget(self.lbl_nombre)

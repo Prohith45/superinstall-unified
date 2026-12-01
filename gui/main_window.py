@@ -1,4 +1,5 @@
 import os
+import shutil
 import threading
 import subprocess
 
@@ -7,17 +8,23 @@ import sys
 from PySide6.QtWidgets import (QMainWindow, QVBoxLayout, QWidget, QLabel, 
                              QPushButton, QFileDialog, QHBoxLayout, 
                              QMessageBox, QProgressBar, QScrollArea, QLineEdit, 
-                             QStackedWidget, QToolButton)
+                             QStackedWidget, QToolButton, QDialog)
 from PySide6.QtCore import Qt, QTimer, QSize, QPoint
 from PySide6.QtGui import QPixmap, QIcon, QColor
 
 from utils.system_check import SystemChecker
 from utils.signals import Comunicador
 from gui.widgets import WidgetAppInstalada
+from gui.archive_dialog import (
+    ArchiveConfirmDialog,
+    ArchiveInspectWorker,
+    ArchiveInstallWorker,
+)
 from core.managers.deb import DebManager
 from core.managers.appimage import AppImageManager
 from core.managers.flatpak import FlatpakManager
 from core.managers.snap import SnapManager
+from core.managers.archive import ArchiveManager
 from utils.helpers import cargar_traducciones
 
 # Detectamos la ruta base absoluta del archivo actual
@@ -60,6 +67,10 @@ class InstaladorPro(QMainWindow):
         self.mgr_appimage = AppImageManager(self.comunicador, self.lang)
         self.mgr_flatpak = FlatpakManager(self.comunicador, self.lang)
         self.mgr_snap = SnapManager(self.comunicador, self.lang)
+        self.mgr_archive = ArchiveManager(self.comunicador, self.lang)
+        self._archive_inspect_worker = None
+        self._archive_install_worker = None
+        self._archive_temp_dir = ""
         
         # 4. SEÑALES
         self.comunicador.icono_listo.connect(self.actualizar_icono_visual)
@@ -310,8 +321,22 @@ class InstaladorPro(QMainWindow):
         if index == 1:
             self.cargar_lista_apps()
 
+    def _cleanup_archive_staging(self):
+        if self._archive_inspect_worker and self._archive_inspect_worker.isRunning():
+            self._archive_inspect_worker.blockSignals(True)
+            self._archive_inspect_worker.cancel()
+            self._archive_inspect_worker.wait(1500)
+        if self._archive_temp_dir and os.path.isdir(self._archive_temp_dir):
+            shutil.rmtree(self._archive_temp_dir, ignore_errors=True)
+        self._archive_temp_dir = ""
+
+    def closeEvent(self, event):
+        self._cleanup_archive_staging()
+        super().closeEvent(event)
+
     def estado_inicial(self):
         """Reset total a la pantalla de bienvenida"""
+        self._cleanup_archive_staging()
         self.ruta_archivo = ""; 
         self.manager_actual = None
         self.instalando = False
@@ -321,32 +346,53 @@ class InstaladorPro(QMainWindow):
         self.label_nombre.setText(self.lang.get("welcome_msg", "Welcome"))
         self.label_version.setText(self.lang.get("drag_drop_info", "Drag and drop a file"))
         self.set_main_logo("+")
+        self.barra_progreso.setRange(0, 100)
         self.barra_progreso.hide(); 
         self.barra_progreso.setValue(0)
         self.btn_instalar.setStyleSheet("") 
 
     def preparar_archivo(self, archivo):
         """Detecta el motor adecuado y verifica soporte del sistema"""
+        if not archivo or not os.path.isfile(archivo):
+            return
         self.ruta_archivo = archivo
         ext = archivo.lower()
         
-        motores = {
-            ".deb": (self.mgr_deb, "deb"),
-            ".appimage": (self.mgr_appimage, "appimage"),
-            ".flatpak": (self.mgr_flatpak, "flatpak"),
-            ".flatpakref": (self.mgr_flatpak, "flatpak"),
-            ".snap": (self.mgr_snap, "snap")
-        }
+        motores = (
+            (".tar.gz", (self.mgr_archive, "archive")),
+            (".tar.xz", (self.mgr_archive, "archive")),
+            (".tar.bz2", (self.mgr_archive, "archive")),
+            (".tgz", (self.mgr_archive, "archive")),
+            (".txz", (self.mgr_archive, "archive")),
+            (".tbz2", (self.mgr_archive, "archive")),
+            (".tar", (self.mgr_archive, "archive")),
+            (".zip", (self.mgr_archive, "archive")),
+            (".flatpakref", (self.mgr_flatpak, "flatpak")),
+            (".flatpak", (self.mgr_flatpak, "flatpak")),
+            (".deb", (self.mgr_deb, "deb")),
+            (".appimage", (self.mgr_appimage, "appimage")),
+            (".snap", (self.mgr_snap, "snap")),
+        )
 
         # 1. Identificamos el motor
         self.manager_actual = None
         motor_nombre = ""
-        for k, v in motores.items():
-            if ext.endswith(k):
-                self.manager_actual, motor_nombre = v
+        for suffix, target in motores:
+            if ext.endswith(suffix):
+                self.manager_actual, motor_nombre = target
                 break
         
-        if not self.manager_actual: return
+        if not self.manager_actual:
+            QMessageBox.warning(
+                self,
+                self.lang.get("window_title", "SuperInstall"),
+                self.lang.get("unsupported_file", f"Unsupported file format: {os.path.basename(archivo)}"),
+            )
+            return
+
+        if motor_nombre == "archive":
+            self._iniciar_inspeccion_archivo(archivo)
+            return
 
         # 2. Verificación de Soporte de Binarios (¿Está instalado flatpak/snap?)
         if not SystemChecker.esta_instalado(motor_nombre):
@@ -397,6 +443,100 @@ class InstaladorPro(QMainWindow):
 
         # Buscar icono en segundo plano (Solo si la arquitectura era correcta)
         threading.Thread(target=self.manager_actual.buscar_icono, args=(archivo,), daemon=True).start()
+
+    def _iniciar_inspeccion_archivo(self, archivo):
+        """Extracts and inspects an archive off the UI thread via QThread."""
+        self._cleanup_archive_staging()
+        self.btn_abrir.hide()
+        self.btn_instalar.hide()
+        self.btn_volver.show()
+        self.label_nombre.setText(os.path.basename(archivo))
+        self.label_version.setText(self.lang.get("inspecting_archive", "Inspecting archive..."))
+        self.set_main_logo("📦")
+        self.barra_progreso.setRange(0, 100)
+        self.barra_progreso.setValue(5)
+        self.barra_progreso.show()
+
+        worker = ArchiveInspectWorker(archivo, parent=self)
+        self._archive_inspect_worker = worker
+        worker.progress.connect(self._on_archive_inspect_progress)
+        worker.inspected.connect(self._on_archive_inspected)
+        worker.failed.connect(self._on_archive_inspect_failed)
+        worker.start()
+
+    def _on_archive_inspect_progress(self, percent, detail):
+        self.barra_progreso.setValue(percent)
+        if detail:
+            self.label_version.setText(detail)
+
+    def _on_archive_inspect_failed(self, error_kind, message):
+        self._archive_inspect_worker = None
+        self.estado_inicial()
+        if error_kind == "source_code":
+            intro = self.lang.get(
+                "source_code_intro",
+                "This archive appears to contain uncompiled source code, not a pre-built application.",
+            )
+            QMessageBox.warning(
+                self,
+                self.lang.get("source_code_title", "Source Code Archive"),
+                f"{intro}\n\n{message}",
+            )
+        else:
+            QMessageBox.critical(
+                self,
+                self.lang.get("archive_error_title", "Archive Error"),
+                message,
+            )
+
+    def _on_archive_inspected(self, temp_dir, detected):
+        self._archive_inspect_worker = None
+        self._archive_temp_dir = temp_dir
+        self.barra_progreso.hide()
+
+        size_text = self.mgr_archive.obtener_tamano_archivo(self.ruta_archivo)
+        dialog = ArchiveConfirmDialog(detected, temp_dir, size_text, self.lang, parent=self)
+        if dialog.exec() != QDialog.Accepted:
+            self.estado_inicial()
+            return
+
+        config = dialog.build_install_config()
+        self._archive_temp_dir = ""  # Owned by ArchiveInstallWorker now
+        self.instalando = True
+        self.btn_abrir.hide()
+        self.btn_instalar.hide()
+        self.btn_volver.hide()
+        self.label_nombre.setText(config.app_name)
+        self.label_version.setText(f"{self.lang.get('type_archive', 'Archive')} • v{config.version}")
+        self.barra_progreso.setRange(0, 100)
+        self.barra_progreso.setValue(10)
+        self.barra_progreso.show()
+
+        install_worker = ArchiveInstallWorker(
+            temp_dir=temp_dir,
+            detected=detected,
+            config=config,
+            source_archive=self.ruta_archivo,
+            parent=self,
+        )
+        self._archive_install_worker = install_worker
+        install_worker.progress.connect(self._on_archive_inspect_progress)
+        install_worker.finished_install.connect(self._on_archive_install_finished)
+        install_worker.start()
+
+    def _on_archive_install_finished(self, exito, mensaje, _record):
+        self._archive_install_worker = None
+        if exito:
+            self.mostrar_resultado(True, mensaje)
+        else:
+            self.instalando = False
+            self.barra_progreso.setValue(0)
+            QMessageBox.critical(
+                self,
+                self.lang.get("archive_error_title", "Archive Error"),
+                self.lang.get(mensaje, mensaje),
+            )
+            self.estado_inicial()
     
     def preparar_ui_soporte_faltante(self, motor):
         """Ofrece instalar el motor (Flatpak/Snap) si no existe"""
@@ -503,21 +643,44 @@ class InstaladorPro(QMainWindow):
             widget = item.widget()
             if widget: widget.deleteLater()
 
+        # Cargar apps instaladas desde archivos (.tar.gz, .tar.xz, .zip, etc.)
+        exclude_desktops = set()
+        try:
+            for app in self.mgr_archive.listar_instalados():
+                if app.get("desktop_file"):
+                    exclude_desktops.add(os.path.realpath(app["desktop_file"]))
+                self.lista_layout.addWidget(
+                    WidgetAppInstalada(
+                        app["nombre"],
+                        app["id"],
+                        app["icono"],
+                        self.confirmar_borrado,
+                        self.lang,
+                        "archive",
+                    )
+                )
+        except Exception as e:
+            print(f"Error loading archive registry: {e}")
+
         # Cargar de sistema y Managers
-        self.cargar_apps_desktop()
+        self.cargar_apps_desktop(exclude_desktops=exclude_desktops)
         for mgr, tipo in [(self.mgr_flatpak, "flatpak"), (self.mgr_snap, "snap")]:
             try:
                 for app in mgr.listar_instalados():
                     self.lista_layout.addWidget(WidgetAppInstalada(app['nombre'], app['id'], app['icono'], self.confirmar_borrado, self.lang, tipo))
             except: pass
 
-    def cargar_apps_desktop(self):
+    def cargar_apps_desktop(self, exclude_desktops=None):
+        excluded = exclude_desktops or set()
         rutas = [os.path.expanduser("~/.local/share/applications/"), "/usr/share/applications/"]
         for r in rutas:
             if os.path.exists(r):
                 for f in sorted(os.listdir(r)):
                     if f.endswith(".desktop"):
-                        self.procesar_archivo_desktop(os.path.join(r, f))
+                        full_path = os.path.join(r, f)
+                        if os.path.realpath(full_path) in excluded:
+                            continue
+                        self.procesar_archivo_desktop(full_path)
 
     def procesar_archivo_desktop(self, path):
         nombre, icono = "App", "system-run"
@@ -549,11 +712,16 @@ class InstaladorPro(QMainWindow):
         msg = f"{self.lang.get('msg_confirm_delete', 'Delete')} {nombre}?"
         if QMessageBox.question(self, self.lang.get("title_delete", "Delete"), msg) == QMessageBox.Yes:
             exito = False
-            if tipo_app == "flatpak": exito = self.mgr_flatpak.desinstalar(ruta_o_id)
+            if tipo_app == "archive":
+                exito = self.mgr_archive.desinstalar(ruta_o_id)
+                if not exito and self.mgr_archive.last_error:
+                    QMessageBox.warning(self, self.lang.get("archive_error_title", "Archive Error"), self.mgr_archive.last_error)
+            elif tipo_app == "flatpak": exito = self.mgr_flatpak.desinstalar(ruta_o_id)
             elif tipo_app == "snap": exito = self.mgr_snap.desinstalar(ruta_o_id)
             elif tipo_app == "appimage": exito = self.mgr_appimage.desinstalar(ruta_o_id)
             else: exito = self.mgr_deb.desinstalar(ruta_o_id)
-            if exito: QTimer.singleShot(500, self.cargar_lista_apps)
+            if exito:
+                QTimer.singleShot(0 if tipo_app == "archive" else 500, self.cargar_lista_apps)
 
     def resolver_ruta_icono(self, nombre_icono):
         if os.path.isabs(nombre_icono) and os.path.exists(nombre_icono): return nombre_icono
@@ -575,12 +743,15 @@ class InstaladorPro(QMainWindow):
 
     def dropEvent(self, event):
         self.contenedor_icono.setStyleSheet("")
+        urls = event.mimeData().urls()
+        if not urls:
+            return
         self.cambiar_vista(0)
-        archivo = event.mimeData().urls()[0].toLocalFile()
+        archivo = urls[0].toLocalFile()
         self.preparar_archivo(archivo)
 
     def seleccionar_archivo(self):
-        filtro = "Apps (*.deb *.AppImage *.flatpak *.flatpakref *.snap)"
+        filtro = "Apps (*.deb *.AppImage *.flatpak *.flatpakref *.snap *.tar.gz *.tar.xz *.tgz *.txz *.tar.bz2 *.tbz2 *.tar *.zip)"
         archivo, _ = QFileDialog.getOpenFileName(self, self.lang.get("btn_select", "Open"), "", filtro)
         if archivo: self.preparar_archivo(archivo)
     

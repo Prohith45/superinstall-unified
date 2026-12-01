@@ -1,9 +1,11 @@
 Package: superinstall
-Version: 1.0.1
+Version: 1.1.3
 Architecture: all
 Maintainer: gonzroman <thesuperinstall@gmail.com>
-Depends: python3, python3-venv, python3-pip, flatpak, snapd, python3-requests, pkexec
+Depends: python3, python3-venv, pkexec, desktop-file-utils
+Recommends: flatpak, snapd
 Section: utils
 Priority: optional
-Description: El instalador universal definitivo.
- Instala .deb, AppImage, Flatpak y Snap con arrastrar y soltar.
+Description: Universal Linux Package and Archive Installer
+ Installs .deb, AppImage, Flatpak, Snap, .tar.gz, .tar.xz, .tgz, and .zip
+ applications from a unified PySide6 interface or file-manager Open With action.

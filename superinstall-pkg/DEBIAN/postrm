@@ -1,0 +1,19 @@
+#!/bin/bash
+set -e
+
+APP_DIR="/usr/share/superinstall"
+
+case "$1" in
+    remove|purge)
+        rm -rf "$APP_DIR/venv"
+        find "$APP_DIR" -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
+        if command -v update-desktop-database >/dev/null 2>&1; then
+            update-desktop-database /usr/share/applications || true
+        fi
+        if command -v gtk-update-icon-cache >/dev/null 2>&1 && [ -d /usr/share/icons/hicolor ]; then
+            gtk-update-icon-cache -q -t /usr/share/icons/hicolor || true
+        fi
+        ;;
+esac
+
+exit 0

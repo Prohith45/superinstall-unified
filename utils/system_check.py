@@ -6,6 +6,8 @@ class SystemChecker:
     @staticmethod
     def esta_instalado(motor):
         """Verifica si el binario del motor existe en el sistema."""
+        if motor.lower() == "archive":
+            return True
         binarios = {
             "deb": "dpkg",
             "flatpak": "flatpak",

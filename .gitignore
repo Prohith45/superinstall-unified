@@ -1,24 +1,35 @@
 # ==========================================
-# Entornos virtuales
+# Virtual Environments
 # ==========================================
 .venv/
 venv/
 env/
 
 # ==========================================
-# Caché de Python
+# Python Cache & Test Artifacts
 # ==========================================
 **/__pycache__/
 *.py[cod]
 *$py.class
+.pytest_cache/
+build/
+dist/
+*.egg-info/
 
-
-# No subimos el archivo instalador final al código
-# (El .deb se sube a GitHub Releases, no al repo)
+# ==========================================
+# Release Artifacts (Upload .deb to Releases)
+# ==========================================
 *.deb
 
 # ==========================================
-# Configuración de IDEs
+# Temporary Demo Recording / Render Outputs
+# ==========================================
+brag-output*/
+demo.mp4
+palette.png
+
+# ==========================================
+# IDE Config
 # ==========================================
 .vscode/
 .idea/
@@ -26,7 +37,7 @@ env/
 .settings/
 
 # ==========================================
-# Archivos temporales y Logs
+# OS & Logs
 # ==========================================
 .DS_Store
 Thumbs.db
