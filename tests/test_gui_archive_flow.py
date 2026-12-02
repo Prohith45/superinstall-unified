@@ -197,24 +197,27 @@ class GuiArchiveFlowTests(unittest.TestCase):
         reg_after = json.loads(registry_file.read_text(encoding="utf-8"))
         self.assertEqual(reg_after["apps"], [])
 
-    def test_drop_source_code_targz_shows_clear_error(self) -> None:
-        src_dir = self.work / "SomeSourceRepo"
+    def test_drop_source_code_targz_shows_clear_error_and_fallback_button(self) -> None:
+        src_dir = self.work / "Hidamari"
         src_dir.mkdir()
-        (src_dir / "CMakeLists.txt").write_text("project(foo)\n", encoding="utf-8")
+        (src_dir / "CMakeLists.txt").write_text("project(hidamari)\n", encoding="utf-8")
         (src_dir / "main.c").write_text("int main(){return 0;}\n", encoding="utf-8")
 
-        archive_path = self.work / "somesource-1.0.tar.gz"
+        archive_path = self.work / "Hidamari-main.tar.gz"
         with tarfile.open(archive_path, "w:gz") as tar:
-            tar.add(src_dir, arcname="SomeSourceRepo")
+            tar.add(src_dir, arcname="Hidamari")
 
-        warnings = []
-        orig_warn = QMessageBox.warning
+        fallback_calls = []
+        orig_fallback = self.window._show_source_code_fallback_dialog
+        orig_search = self.window.vista_buscar.search_for
 
-        def fake_warn(_parent, title, text):
-            warnings.append((title, text))
-            return QMessageBox.Ok
+        def fake_fallback(text: str, cleaned_query: str) -> None:
+            fallback_calls.append((text, cleaned_query))
+            self.window.abrir_busqueda_con_consulta(cleaned_query)
 
-        mw_mod.QMessageBox.warning = fake_warn
+        searched = []
+        self.window._show_source_code_fallback_dialog = fake_fallback
+        self.window.vista_buscar.search_for = lambda q: searched.append(q)
         try:
             mime = QMimeData()
             mime.setUrls([QUrl.fromLocalFile(str(archive_path))])
@@ -227,13 +230,17 @@ class GuiArchiveFlowTests(unittest.TestCase):
                 QEvent.Drop,
             )
             self.window.dropEvent(drop_evt)
-            got_warning = self._pump_until(lambda: len(warnings) == 1, timeout_ms=4000)
-            self.assertTrue(got_warning)
+            got_fallback = self._pump_until(lambda: len(fallback_calls) == 1, timeout_ms=4000)
+            self.assertTrue(got_fallback)
         finally:
-            mw_mod.QMessageBox.warning = orig_warn
+            self.window._show_source_code_fallback_dialog = orig_fallback
+            self.window.vista_buscar.search_for = orig_search
 
-        self.assertIn("source code", warnings[0][1].lower())
-        self.assertIn("CMakeLists.txt", warnings[0][1])
+        self.assertIn("source code", fallback_calls[0][0].lower())
+        self.assertIn("CMakeLists.txt", fallback_calls[0][0])
+        self.assertEqual(fallback_calls[0][1], "hidamari")
+        self.assertEqual(searched, ["hidamari"])
+        self.assertEqual(self.window.stack.currentIndex(), 2)
 
     def test_corrupt_archive_and_duplicate_name_warning(self) -> None:
         # 1. Corrupt .tar.gz dropped via QDropEvent shows critical error cleanly.

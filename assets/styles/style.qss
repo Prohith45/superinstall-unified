@@ -251,6 +251,79 @@ QLabel#badge_tipo[class="archive"] {
     border: 1px solid rgba(46, 204, 113, 0.45);
 }
 
+QLabel#badge_tipo[class="flatpak"] {
+    background-color: rgba(52, 152, 219, 0.16);
+    color: #4fa8e8;
+    border: 1px solid rgba(79, 168, 232, 0.45);
+}
+
+QLabel#badge_tipo[class="snap"] {
+    background-color: rgba(243, 156, 18, 0.16);
+    color: #f5b041;
+    border: 1px solid rgba(243, 156, 18, 0.45);
+}
+
+QLabel#badge_classic {
+    background-color: rgba(230, 126, 34, 0.18);
+    color: #f39c12;
+    border: 1px solid rgba(230, 126, 34, 0.5);
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 10px;
+    font-weight: bold;
+}
+
+QLabel#lbl_store_summary {
+    font-size: 13px;
+    color: #cbd5e1;
+}
+
+QLabel#lbl_store_status, QLabel#lbl_store_empty {
+    font-size: 13px;
+    color: #888da0;
+    padding: 8px;
+}
+
+QPushButton#btn_filter_store {
+    background-color: #161922;
+    color: #94a3b8;
+    border: 1px solid #2d3748;
+    border-radius: 8px;
+    font-weight: 600;
+    font-size: 12px;
+    padding: 4px 12px;
+}
+
+QPushButton#btn_filter_store:hover {
+    color: #ffffff;
+    border: 1px solid #3498db;
+}
+
+QPushButton#btn_filter_store[active="true"] {
+    background-color: rgba(52, 152, 219, 0.2);
+    color: #4fa8e8;
+    border: 1px solid #3498db;
+}
+
+QPushButton#btn_install_store {
+    background-color: #3498db;
+    color: #ffffff;
+    border: none;
+    border-radius: 8px;
+    font-weight: bold;
+    font-size: 13px;
+    padding: 6px 14px;
+}
+
+QPushButton#btn_install_store:hover {
+    background-color: #2ecc71;
+}
+
+QPushButton#btn_install_store:disabled {
+    background-color: #2c3e50;
+    color: #95a5a6;
+}
+
 /* =======================================================
    BOTÓN VOLVER / CERRAR SELECCIÓN (EL BOTÓN "X")
    ======================================================= */

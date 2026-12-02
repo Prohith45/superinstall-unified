@@ -91,6 +91,7 @@ Run the test suite:
   ```bash
   superinstall /path/to/app.tar.gz
   ```
+* **Search Flatpak & Snap:** Switch to the **Search** tab to search Flathub and Snapcraft concurrently (`All`, `Flatpak`, `Snap`), see verified & `--classic` confinement indicators, and install directly with live progress. If you drop an uncompiled source archive (e.g. `hidamari-main.zip`), click **Search Flatpak & Snap** in the warning dialog to jump straight to official packages.
 * **Manage & 1-Click Uninstall:** Switch to the **Manage** tab to search installed apps (`.desktop`, `ARCHIVE`, `APPIMAGE`, `FLATPAK`, `SNAP`) and remove them—including app files, symlinks, icons, `.desktop` shortcuts, and `registry.json` entries—in one click.
 
 ---

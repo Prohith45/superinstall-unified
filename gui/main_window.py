@@ -15,11 +15,13 @@ from PySide6.QtGui import QPixmap, QIcon, QColor
 from utils.system_check import SystemChecker
 from utils.signals import Comunicador
 from gui.widgets import WidgetAppInstalada
+from gui.store_search_view import StoreSearchTab
 from gui.archive_dialog import (
     ArchiveConfirmDialog,
     ArchiveInspectWorker,
     ArchiveInstallWorker,
 )
+from core.store_search import clean_query_from_filename
 from core.managers.deb import DebManager
 from core.managers.appimage import AppImageManager
 from core.managers.flatpak import FlatpakManager
@@ -141,8 +143,8 @@ class InstaladorPro(QMainWindow):
         self.sidebar.setObjectName("sidebar")
         self.sidebar.setFixedWidth(220)
         ly_sidebar = QVBoxLayout(self.sidebar)
-        ly_sidebar.setContentsMargins(15, 40, 15, 20)
-        ly_sidebar.setSpacing(15)
+        ly_sidebar.setContentsMargins(15, 24, 15, 20)
+        ly_sidebar.setSpacing(12)
 
         # Botones Nav
         self.btn_nav_instalar = QToolButton()
@@ -151,22 +153,33 @@ class InstaladorPro(QMainWindow):
         self.btn_nav_instalar.setProperty("active", True)
         self.btn_nav_instalar.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
         self.btn_nav_instalar.setIcon(QIcon(get_asset_path("assets/icons/nav_install.png")))
-        self.btn_nav_instalar.setIconSize(QSize(100, 100))
-        self.btn_nav_instalar.setFixedSize(190, 170)
+        self.btn_nav_instalar.setIconSize(QSize(64, 64))
+        self.btn_nav_instalar.setFixedSize(190, 128)
         self.btn_nav_instalar.setCursor(Qt.PointingHandCursor)
         self.btn_nav_instalar.clicked.connect(lambda: self.cambiar_vista(0))
+
+        self.btn_nav_buscar = QToolButton()
+        self.btn_nav_buscar.setText(self.lang.get('btn_search_nav', 'Search'))
+        self.btn_nav_buscar.setObjectName("btn_nav")
+        self.btn_nav_buscar.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+        self.btn_nav_buscar.setIcon(QIcon(get_asset_path("assets/icons/nav_search.svg")))
+        self.btn_nav_buscar.setIconSize(QSize(64, 64))
+        self.btn_nav_buscar.setFixedSize(190, 128)
+        self.btn_nav_buscar.setCursor(Qt.PointingHandCursor)
+        self.btn_nav_buscar.clicked.connect(lambda: self.cambiar_vista(2))
 
         self.btn_nav_gestionar = QToolButton()
         self.btn_nav_gestionar.setText(self.lang.get('btn_manage_nav', 'Gestionar'))
         self.btn_nav_gestionar.setObjectName("btn_nav")
         self.btn_nav_gestionar.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
         self.btn_nav_gestionar.setIcon(QIcon(get_asset_path("assets/icons/nav_manage.png")))
-        self.btn_nav_gestionar.setIconSize(QSize(100, 100)) 
-        self.btn_nav_gestionar.setFixedSize(190, 170)
+        self.btn_nav_gestionar.setIconSize(QSize(64, 64))
+        self.btn_nav_gestionar.setFixedSize(190, 128)
         self.btn_nav_gestionar.setCursor(Qt.PointingHandCursor)
         self.btn_nav_gestionar.clicked.connect(lambda: self.cambiar_vista(1))
 
         ly_sidebar.addWidget(self.btn_nav_instalar, alignment=Qt.AlignCenter)
+        ly_sidebar.addWidget(self.btn_nav_buscar, alignment=Qt.AlignCenter)
         ly_sidebar.addWidget(self.btn_nav_gestionar, alignment=Qt.AlignCenter)
         ly_sidebar.addStretch()
 
@@ -176,9 +189,12 @@ class InstaladorPro(QMainWindow):
         self.setup_view_instalar()
         self.vista_gestor = QWidget()
         self.setup_view_gestionar()
+        self.vista_buscar = StoreSearchTab(self.lang, parent=self)
+        self.vista_buscar.app_installed.connect(self.cargar_lista_apps)
 
         self.stack.addWidget(self.vista_instalacion)
         self.stack.addWidget(self.vista_gestor)
+        self.stack.addWidget(self.vista_buscar)
 
         self.layout_principal.addWidget(self.sidebar)
         self.layout_principal.addWidget(self.stack)
@@ -313,13 +329,19 @@ class InstaladorPro(QMainWindow):
         self.stack.setCurrentIndex(index)
         self.btn_nav_instalar.setProperty("active", index == 0)
         self.btn_nav_gestionar.setProperty("active", index == 1)
+        self.btn_nav_buscar.setProperty("active", index == 2)
         
-        for btn in [self.btn_nav_instalar, self.btn_nav_gestionar]:
+        for btn in [self.btn_nav_instalar, self.btn_nav_buscar, self.btn_nav_gestionar]:
             btn.style().unpolish(btn)
             btn.style().polish(btn)
             
         if index == 1:
             self.cargar_lista_apps()
+
+    def abrir_busqueda_con_consulta(self, query: str):
+        """Switches to the Search tab and runs a store search for `query`."""
+        self.cambiar_vista(2)
+        self.vista_buscar.search_for(query)
 
     def _cleanup_archive_staging(self):
         if self._archive_inspect_worker and self._archive_inspect_worker.isRunning():
@@ -469,19 +491,31 @@ class InstaladorPro(QMainWindow):
         if detail:
             self.label_version.setText(detail)
 
+    def _show_source_code_fallback_dialog(self, text: str, cleaned_query: str) -> None:
+        """Shows Source Code Archive warning with a one-click Search Flatpak & Snap action."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Warning)
+        box.setWindowTitle(self.lang.get("source_code_title", "Source Code Archive"))
+        box.setText(text)
+        btn_search = box.addButton(
+            self.lang.get("btn_search_stores", "Search Flatpak & Snap"),
+            QMessageBox.AcceptRole,
+        )
+        box.addButton(self.lang.get("btn_close_dialog", "Close"), QMessageBox.RejectRole)
+        box.exec()
+        if box.clickedButton() == btn_search:
+            self.abrir_busqueda_con_consulta(cleaned_query)
+
     def _on_archive_inspect_failed(self, error_kind, message):
         self._archive_inspect_worker = None
+        cleaned_query = clean_query_from_filename(os.path.basename(self.ruta_archivo)) if self.ruta_archivo else ""
         self.estado_inicial()
         if error_kind == "source_code":
             intro = self.lang.get(
                 "source_code_intro",
                 "This archive appears to contain uncompiled source code, not a pre-built application.",
             )
-            QMessageBox.warning(
-                self,
-                self.lang.get("source_code_title", "Source Code Archive"),
-                f"{intro}\n\n{message}",
-            )
+            self._show_source_code_fallback_dialog(f"{intro}\n\n{message}", cleaned_query)
         else:
             QMessageBox.critical(
                 self,
